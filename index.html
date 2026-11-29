@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Routine & Idea Board (V1)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen p-4 md:p-6">
+
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- แถบสถานะสุขภาพด้านบน -->
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900">Routine & Idea Board</h1>
+        <p class="text-xs text-slate-500">ลากการ์ดข้ามคอลัมน์ได้ ข้อมูลบันทึกไว้ในเครื่องอัตโนมัติ</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="flex items-center gap-2 text-sm">
+          <span class="font-medium text-slate-700">ชั่วโมงนอน:</span>
+          <input
+            id="sleepInput"
+            type="number"
+            step="0.5"
+            min="0"
+            max="24"
+            class="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </label>
+
+        <label class="flex items-center gap-2 text-sm">
+          <span class="font-medium text-slate-700">พลังงาน (1-5):</span>
+          <select
+            id="energyInput"
+            class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="1">1 - หมดแรง</option>
+            <option value="2">2 - ล้าหน่อย</option>
+            <option value="3">3 - ปกติ</option>
+            <option value="4">4 - พร้อมลุย</option>
+            <option value="5">5 - พลังล้น</option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <!-- ฟอร์มเพิ่มการ์ดใหม่ -->
+    <form id="addCardForm" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center gap-3">
+      <input
+        id="cardTitle"
+        type="text"
+        required
+        placeholder="พิมพ์ไอเดียหรือกิจกรรมใหม่..."
+        class="flex-1 min-w-[220px] rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      />
+
+      <select
+        id="cardEnergy"
+        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      >
+        <option value="low">🟢 Low Energy</option>
+        <option value="medium" selected>🟡 Medium Energy</option>
+        <option value="high">🔴 High Energy</option>
+      </select>
+
+      <input
+        id="cardDuration"
+        type="text"
+        value="25 นาที"
+        placeholder="เวลา เช่น 15 นาที"
+        class="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      />
+
+      <select
+        id="cardColumn"
+        class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      >
+        <option value="ideas">💡 คลังไอเดีย</option>
+        <option value="routines">🔄 รูทีนประจำ</option>
+        <option value="focus">⚡ โฟกัสวันนี้</option>
+      </select>
+
+      <button
+        type="submit"
+        class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition cursor-pointer"
+      >
+        + เพิ่มการ์ด
+      </button>
+    </form>
+
+    <!-- กระดาน 4 คอลัมน์ -->
+    <main id="board" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start"></main>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'routine_idea_board_v1';
+
+    const COLUMNS = [
+      { id: 'ideas', title: '💡 คลังไอเดีย' },
+      { id: 'routines', title: '🔄 รูทีนประจำ' },
+      { id: 'focus', title: '⚡ โฟกัสวันนี้' },
+      { id: 'done', title: '✅ เสร็จแล้ว' }
+    ];
+
+    const ENERGY_BADGE = {
+      low: { text: '🟢 Low', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      medium: { text: '🟡 Medium', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+      high: { text: '🔴 High', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+    };
+
+    const defaultState = {
+      health: { sleep: 7, energy: 3 },
+      cards: [
+        { id: '1', title: 'ร่างไอเดียเว็บส่วนตัว', energy: 'medium', duration: '25 นาที', column: 'ideas' },
+        { id: '2', title: 'ทบทวนสรุป 15 นาที', energy: 'low', duration: '15 นาที', column: 'routines' },
+        { id: '3', title: 'ทำส่วนแรกของโปรเจกต์', energy: 'high', duration: '30 นาที', column: 'focus' }
+      ]
+    };
+
+    let state = loadState();
+    let draggedCardId = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(defaultState);
+        const parsed = JSON.parse(raw);
+        return {
+          health: {
+            sleep: parsed.health?.sleep ?? 7,
+            energy: parsed.health?.energy ?? 3
+          },
+          cards: Array.isArray(parsed.cards) ? parsed.cards : structuredClone(defaultState.cards)
+        };
+      } catch {
+        return structuredClone(defaultState);
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function renderHealth() {
+      document.getElementById('sleepInput').value = state.health.sleep;
+      document.getElementById('energyInput').value = String(state.health.energy);
+    }
+
+    function renderBoard() {
+      const board = document.getElementById('board');
+      board.innerHTML = '';
+
+      COLUMNS.forEach((col) => {
+        const colCards = state.cards.filter((c) => c.column === col.id);
+
+        const colEl = document.createElement('section');
+        colEl.className = 'bg-slate-200/70 rounded-2xl p-3 min-h-[360px] flex flex-col gap-3 border border-slate-200';
+        colEl.dataset.column = col.id;
+
+        colEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          colEl.classList.add('ring-2', 'ring-indigo-400', 'bg-indigo-50/40');
+        });
+
+        colEl.addEventListener('dragleave', () => {
+          colEl.classList.remove('ring-2', 'ring-indigo-400', 'bg-indigo-50/40');
+        });
+
+        colEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          colEl.classList.remove('ring-2', 'ring-indigo-400', 'bg-indigo-50/40');
+          if (!draggedCardId) return;
+          const card = state.cards.find((c) => c.id === draggedCardId);
+          if (card && card.column !== col.id) {
+            card.column = col.id;
+            saveState();
+            renderBoard();
+          }
+          draggedCardId = null;
+        });
+
+        colEl.innerHTML = `
+          <div class="flex items-center justify-between px-1 pt-1">
+            <h2 class="font-semibold text-sm text-slate-800">${col.title}</h2>
+            <span class="text-xs font-medium bg-white text-slate-600 px-2 py-0.5 rounded-full border border-slate-200">${colCards.length}</span>
+          </div>
+          <div class="space-y-2.5 flex-1" data-list="${col.id}"></div>
+        `;
+
+        const listEl = colEl.querySelector(`[data-list="${col.id}"]`);
+
+        colCards.forEach((card) => {
+          const badge = ENERGY_BADGE[card.energy] || ENERGY_BADGE.medium;
+          const cardEl = document.createElement('div');
+          cardEl.draggable = true;
+          cardEl.className = 'bg-white rounded-xl p-3 shadow-xs border border-slate-200 hover:border-indigo-300 transition cursor-grab active:cursor-grabbing space-y-2.5';
+
+          cardEl.addEventListener('dragstart', () => {
+            draggedCardId = card.id;
+            cardEl.classList.add('opacity-50');
+          });
+
+          cardEl.addEventListener('dragend', () => {
+            draggedCardId = null;
+            cardEl.classList.remove('opacity-50');
+          });
+
+          cardEl.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-sm font-medium text-slate-800 leading-snug">${escapeHtml(card.title)}</p>
+              <button
+                type="button"
+                title="ลบการ์ด"
+                class="text-slate-400 hover:text-rose-600 text-xs px-1 cursor-pointer"
+                data-delete="${card.id}"
+              >✕</button>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+              <span class="px-2 py-0.5 rounded-md border ${badge.cls}">${badge.text}</span>
+              <span class="text-slate-500">${escapeHtml(card.duration || '')}</span>
+            </div>
+          `;
+
+          cardEl.querySelector(`[data-delete="${card.id}"]`).addEventListener('click', () => {
+            state.cards = state.cards.filter((c) => c.id !== card.id);
+            saveState();
+            renderBoard();
+          });
+
+          listEl.appendChild(cardEl);
+        });
+
+        board.appendChild(colEl);
+      });
+    }
+
+    document.getElementById('sleepInput').addEventListener('change', (e) => {
+      const val = parseFloat(e.target.value);
+      state.health.sleep = Number.isNaN(val) ? 0 : Math.min(24, Math.max(0, val));
+      saveState();
+      renderHealth();
+    });
+
+    document.getElementById('energyInput').addEventListener('change', (e) => {
+      state.health.energy = parseInt(e.target.value, 10) || 3;
+      saveState();
+    });
+
+    document.getElementById('addCardForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const titleEl = document.getElementById('cardTitle');
+      const energyEl = document.getElementById('cardEnergy');
+      const durationEl = document.getElementById('cardDuration');
+      const columnEl = document.getElementById('cardColumn');
+
+      const title = titleEl.value.trim();
+      if (!title) return;
+
+      state.cards.push({
+        id: String(Date.now()) + '-' + Math.random().toString(36).slice(2, 6),
+        title,
+        energy: energyEl.value,
+        duration: durationEl.value.trim() || '20 นาที',
+        column: columnEl.value
+      });
+
+      saveState();
+      renderBoard();
+
+      titleEl.value = '';
+      titleEl.focus();
+    });
+
+    renderHealth();
+    renderBoard();
+  </script>
+</body>
+</html>
